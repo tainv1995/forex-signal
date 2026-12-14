@@ -16,20 +16,24 @@ DEFAULT_STRONG_AGREEMENT_RATIO = 0.7
 
 # The confluence-voting methods are now market_structure, support_resistance,
 # liquidity_smc, price_action (EMA/MACD/Volatility/Fibonacci moved to passive,
-# entry/risk/targets-only roles - see app/workers/analysis_worker.py). Of those 4,
-# the 3 highest-weighted (DEFAULT_STRATEGY_WEIGHTS: market_structure 1.30,
-# liquidity_smc 1.30, support_resistance 1.15) are trusted enough to fire on just 1
-# agreeing vote; price_action (1.00, the lowest of the 4) needs >= 2. Note:
-# support_resistance was the sole method behind the GOLD-20260830-001 incident (a
-# signal built on just 1 vote) and is in this set by explicit request - what
-# actually prevents a repeat of that specific failure (a near-zero-risk stop) now
-# is the MIN_SL_ATR_MULT floor in risk.py, not this vote-count gate.
+# entry/risk/targets-only roles - see app/workers/analysis_worker.py).
+#
+# PRIORITY_STRATEGIES used to get a lower vote-count floor (PRIORITY_MIN_COUNT=1)
+# than everything else (DEFAULT_MIN_COUNT=2) - "trusted enough to fire alone".
+# A real-data backtest (2026-12-14, 4999 real M15 XAU/USD candles, 23/10-14/12)
+# measured that in practice: PRIORITY_MIN_COUNT=1 produced a 25% win rate / 69.2%
+# SL rate / 8-signal losing streak over 13 signals; raising it to 2 (so every
+# strategy needs >=2 agreeing votes, same as DEFAULT_MIN_COUNT) produced a 33.3%
+# win rate / 60% SL rate / 4-signal losing streak over only 3 fewer signals in the
+# same window. PRIORITY_STRATEGIES/PRIORITY_MIN_COUNT are kept (rather than
+# collapsed into one constant) so a future backtest can still try reintroducing a
+# lower floor for a specific strategy without re-deriving this gate from scratch.
 PRIORITY_STRATEGIES = {
     StrategyName.MARKET_STRUCTURE,
     StrategyName.LIQUIDITY_SMC,
     StrategyName.SUPPORT_RESISTANCE,
 }
-PRIORITY_MIN_COUNT = 1
+PRIORITY_MIN_COUNT = 2
 DEFAULT_MIN_COUNT = 2
 
 

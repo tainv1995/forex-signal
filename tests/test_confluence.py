@@ -72,9 +72,13 @@ def test_strong_tier_downgraded_to_valid_without_seventy_percent_ratio() -> None
     assert confluence.direction == Direction.BUY
 
 
-def test_single_priority_method_is_enough_to_trade() -> None:
-    # market_structure, support_resistance and price_action (the 3 highest-weighted
-    # active methods) are trusted enough to carry a signal alone.
+def test_single_priority_method_alone_is_no_longer_enough_to_trade() -> None:
+    # Real-data backtest (2026-12-14, 4999 real M15 XAU/USD candles): letting a
+    # PRIORITY_STRATEGIES method carry a signal on just 1 vote (PRIORITY_MIN_COUNT=1)
+    # produced a 25% win rate / 69.2% SL rate / 8-signal losing streak. Raising
+    # PRIORITY_MIN_COUNT to 2 (same floor as everything else) measurably improved
+    # every metric for only 3 fewer signals over 52 days - a single priority vote is
+    # no longer trusted alone.
     results = [_result(StrategyName.MARKET_STRUCTURE, Direction.BUY, 0.85)]
     results += [
         _result(s, Direction.NEUTRAL, 0.0)
@@ -84,7 +88,25 @@ def test_single_priority_method_is_enough_to_trade() -> None:
 
     confluence = compute_confluence(results)
 
-    assert confluence.agreement == 1
+    assert confluence.tier == SignalTier.NO_TRADE
+    assert confluence.direction == Direction.NEUTRAL
+    assert not confluence.is_tradeable
+
+
+def test_two_priority_methods_is_enough_to_trade() -> None:
+    results = [
+        _result(StrategyName.MARKET_STRUCTURE, Direction.BUY, 0.85),
+        _result(StrategyName.LIQUIDITY_SMC, Direction.BUY, 0.8),
+    ]
+    results += [
+        _result(s, Direction.NEUTRAL, 0.0)
+        for s in ALL_STRATEGIES
+        if s not in (StrategyName.MARKET_STRUCTURE, StrategyName.LIQUIDITY_SMC)
+    ]
+
+    confluence = compute_confluence(results)
+
+    assert confluence.agreement == 2
     assert confluence.direction == Direction.BUY
     assert confluence.is_tradeable
 

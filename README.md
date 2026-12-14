@@ -217,11 +217,15 @@ Momentum và Multi-timeframe vẫn bị loại hoàn toàn, không tham gia bư�
 | `multi_timeframe` | `multi_timeframe.py` | Gộp bias từng khung theo `TIMEFRAME_WEIGHTS`, H1/H4 có quyền veto khung nhỏ | ⛔ đã loại | 1.35 |
 
 "vote (ưu tiên)" (`PRIORITY_STRATEGIES` trong `confluence.py`) = 3 phương pháp vote có trọng
-số cao nhất — `market_structure`/`liquidity_smc`/`support_resistance` — chỉ cần **1** phương
-pháp trong nhóm này đồng thuận là đủ điều kiện tín hiệu; `price_action` (vote nhưng trọng số
-thấp nhất trong 4) cần **≥2** phương pháp cùng đồng thuận mới đủ (xem mục Confluence Engine
-bên dưới). Trọng số ("cơ sở tính confidence") và ưu tiên ("cơ sở tính số lượng phiếu tối
-thiểu") là **2 khái niệm độc lập**, gán riêng trong `PRIORITY_STRATEGIES`.
+số cao nhất — `market_structure`/`liquidity_smc`/`support_resistance`. Trước đây nhóm này chỉ
+cần **1** phương pháp đồng thuận là đủ điều kiện tín hiệu (`PRIORITY_MIN_COUNT=1`); backtest
+dữ liệu thật (2026-12-14, 4999 nến M15 XAU/USD thật, 23/10→14/12) cho thấy các tín hiệu 1-phiếu
+đó thắng chỉ 25%/SL 69.2%/chuỗi thua 8 liên tiếp, nên đã nâng `PRIORITY_MIN_COUNT=2` — giờ
+toàn bộ 4 phương pháp vote (kể cả nhóm ưu tiên) đều cần **≥2** phương pháp cùng đồng thuận mới
+đủ điều kiện (xem mục Confluence Engine bên dưới). Trọng số ("cơ sở tính confidence") và ưu
+tiên ("cơ sở tính số lượng phiếu tối thiểu") vẫn là **2 khái niệm độc lập**, gán riêng trong
+`PRIORITY_STRATEGIES`/`PRIORITY_MIN_COUNT` — giữ tách riêng để có thể thử hạ sàn trở lại cho
+một phương pháp cụ thể sau này nếu backtest ủng hộ.
 
 Lưu ý về `macd`: hiện **không có** hàm entry/risk/targets nào đọc `levels` của nó (chỉ
 `support_resistance`/`ema_trend`/`volatility`/`liquidity_smc`/`fibonacci` mới có mức giá được
@@ -259,17 +263,22 @@ pandas, không phụ thuộc TA-Lib/pandas-ta), `app/analysis/swings.py` (fracta
      lẫn mẫu số) — ví dụ 2 BUY/0 SELL/2 NEUTRAL = tỉ lệ 2/2 = 100%. Cần **>50%** mới thành
      tín hiệu (`MIN_METHOD_AGREEMENT`), **>70%** mới đạt tier STRONG/VERY_STRONG
      (`STRONG_METHOD_AGREEMENT`, không đủ thì tự hạ xuống VALID).
-  2. **Sàn số lượng tuyệt đối** (`PRIORITY_STRATEGIES` trong `confluence.py`) — sự cố thật
-     GOLD-20260830-001 cho thấy tỉ lệ 100% vẫn lọt qua được dù chỉ **1 phương pháp duy nhất**
-     lên tiếng (SL gần như dính ngay entry — lỗ hổng đó đã được vá riêng bằng
-     `MIN_SL_ATR_MULT` trong `risk.py`, xem mục Entry/Risk/TP bên dưới). Từ đó thêm sàn số
-     lượng: 3 trong 4 phương pháp vote có trọng số cao nhất (`market_structure`/
-     `liquidity_smc`/`support_resistance`) được tin tưởng đủ để tự mang tín hiệu một mình
-     (**≥1**); `price_action` (vote nhưng nhẹ ký nhất) cần **≥2** phương pháp cùng đồng ý mới
-     đủ điều kiện. Trọng số dùng để tính confidence và sàn ưu tiên này là 2 cơ chế độc lập —
-     `support_resistance` (phương pháp gây ra sự cố GOLD-20260830-001) nằm trong nhóm ưu tiên
-     vì trọng số cao, không phải vì nó "an toàn" hơn; lớp bảo vệ thực sự cho trường hợp đó vẫn
-     là sàn SL tối thiểu.
+  2. **Sàn số lượng tuyệt đối** (`PRIORITY_STRATEGIES`/`PRIORITY_MIN_COUNT`/`DEFAULT_MIN_COUNT`
+     trong `confluence.py`) — sự cố thật GOLD-20260830-001 cho thấy tỉ lệ 100% vẫn lọt qua được
+     dù chỉ **1 phương pháp duy nhất** lên tiếng (SL gần như dính ngay entry — lỗ hổng đó đã
+     được vá riêng bằng `MIN_SL_ATR_MULT` trong `risk.py`, xem mục Entry/Risk/TP bên dưới). Từ
+     đó thêm sàn số lượng, ban đầu (`PRIORITY_MIN_COUNT=1`) cho 3 phương pháp vote có trọng số
+     cao nhất (`market_structure`/`liquidity_smc`/`support_resistance`) tự mang tín hiệu một
+     mình, còn `price_action` cần **≥2**. Backtest dữ liệu thật (2026-12-14, 4999 nến M15
+     XAU/USD thật) đo được: tín hiệu 1-phiếu-ưu-tiên thắng chỉ 25% (SL 69.2%, chuỗi thua 8 liên
+     tiếp) so với 33.3% khi yêu cầu ≥2 phiếu (SL 60%, chuỗi thua 4) — chỉ mất 3/13 tín hiệu
+     trong 52 ngày. Đã nâng `PRIORITY_MIN_COUNT=2`, bằng `DEFAULT_MIN_COUNT` — nghĩa là hiện tại
+     **mọi** phương pháp vote, kể cả nhóm ưu tiên, đều cần ≥2 phiếu đồng thuận. Hai hằng số vẫn
+     tách riêng (không gộp) để có thể thử hạ sàn trở lại cho một phương pháp cụ thể sau này nếu
+     một backtest khác ủng hộ. Trọng số dùng để tính confidence và sàn ưu tiên này vẫn là 2 cơ
+     chế độc lập — `support_resistance` (phương pháp gây ra sự cố GOLD-20260830-001) nằm trong
+     nhóm ưu tiên vì trọng số cao, không phải vì nó "an toàn" hơn; lớp bảo vệ thực sự cho trường
+     hợp đó vẫn là sàn SL tối thiểu.
 
   Đúng nguyên tắc "chất lượng hơn số lượng". 5 tier: `NO_TRADE < WATCH < VALID < STRONG <
   VERY_STRONG`.

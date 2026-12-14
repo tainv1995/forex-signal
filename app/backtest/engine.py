@@ -11,9 +11,13 @@ from app.analysis.price_action import analyze_price_action
 from app.analysis.support_resistance import analyze_support_resistance
 from app.analysis.volatility import analyze_volatility
 from app.backtest.metrics import BacktestResult, summarize_backtest
-from app.core.enums import Direction, SignalStatus, Timeframe
-from app.engines.confluence import compute_confluence
-from app.engines.entry import find_entry_zone
+from app.core.enums import Direction, SignalStatus, StrategyName, Timeframe
+from app.engines.confluence import (
+    DEFAULT_MIN_AGREEMENT_RATIO,
+    DEFAULT_STRONG_AGREEMENT_RATIO,
+    compute_confluence,
+)
+from app.engines.entry import MAX_CHASE_ATR_MULT, find_entry_zone
 from app.engines.risk import calculate_stop_loss, meets_minimum_rr
 from app.engines.signal import Signal, activate, build_signal, stop_out
 from app.engines.targets import calculate_take_profits, rr_ladder_for
@@ -88,6 +92,10 @@ async def run_backtest(
     min_lookback: int = DEFAULT_MIN_LOOKBACK,
     cooldown_bars: int = DEFAULT_COOLDOWN_BARS,
     min_rr: float = 1.5,
+    entry_max_chase_atr_mult: float | None = None,
+    weights: dict[StrategyName, float] | None = None,
+    min_agreement: float | None = None,
+    strong_agreement: float | None = None,
 ) -> BacktestResult:
     """Walks forward through `candles` one bar at a time, at each step handing only
     `candles[:i+1]` to the analysis pipeline - the same no-look-ahead discipline
@@ -95,6 +103,14 @@ async def run_backtest(
     find_entry_zone / calculate_stop_loss / calculate_take_profits functions; this
     file adds no separate scoring logic of its own, only the walk-forward loop and
     a bar-by-bar entry/TP/SL simulator (see _advance_signal).
+
+    `entry_max_chase_atr_mult`/`weights`/`min_agreement`/`strong_agreement` default
+    to None, which lets find_entry_zone/compute_confluence fall back to their own
+    module defaults - pass settings.entry_max_chase_atr_mult etc. explicitly to
+    backtest against the *current* live configuration rather than those defaults
+    (a real parity gap found 2026-12-14: this function used to call find_entry_zone
+    without entry_max_chase_atr_mult at all, silently backtesting against a 2.0 ATR
+    chase tolerance while production ran 1.3).
 
     Single timeframe only - see BACKTEST_METHODS for why multi_timeframe is skipped.
     Only one position open at a time (a new setup is not evaluated while one is
@@ -123,7 +139,14 @@ async def run_backtest(
             continue
 
         results = [method(window, timeframe) for method in BACKTEST_METHODS]
-        confluence = compute_confluence(results)
+        confluence = compute_confluence(
+            results,
+            weights=weights,
+            min_agreement=min_agreement if min_agreement is not None else DEFAULT_MIN_AGREEMENT_RATIO,
+            strong_agreement=(
+                strong_agreement if strong_agreement is not None else DEFAULT_STRONG_AGREEMENT_RATIO
+            ),
+        )
         if not confluence.is_tradeable:
             continue
 
@@ -134,7 +157,15 @@ async def run_backtest(
         structural_extra = [method(window, timeframe) for method in STRUCTURAL_ONLY_METHODS]
         level_sources = results + structural_extra
 
-        entry = find_entry_zone(confluence.direction, bar.close, level_sources, atr_value)
+        entry = find_entry_zone(
+            confluence.direction,
+            bar.close,
+            level_sources,
+            atr_value,
+            max_chase_atr_mult=(
+                entry_max_chase_atr_mult if entry_max_chase_atr_mult is not None else MAX_CHASE_ATR_MULT
+            ),
+        )
         if entry is None or not entry.reachable:
             continue
 
